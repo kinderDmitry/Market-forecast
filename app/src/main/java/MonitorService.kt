@@ -203,9 +203,16 @@ class MonitorService : Service() {
             }
         }
         try {
+            var cycle = 0
             while (scope.isActive) {
                 acquireWakeLock()
-                val closed = scanPass(repo, p, ru)
+                cycle += 1
+                MonitorState.pass = cycle
+                val horizons = if (p.getBoolean("scanner_any", false)) ScanHorizon.values().toList() else listOf(ScanScheduler.horizonOf(p))
+                var closed = true
+                for (hz in horizons) {
+                    if (!scanPass(repo, p, ru, hz, cycle)) closed = false
+                }
                 MonitorState.note = if (closed) (if (ru) "Торги закрыты, проверю позже" else "The market is closed, will check later") else ""
                 delay(if (closed) 5 * 60_000L else 15_000L)
             }
@@ -218,8 +225,7 @@ class MonitorService : Service() {
     }
 
     /** One full walk through the list. Returns true when the horizon is intraday and the exchange is closed. */
-    private suspend fun scanPass(repo: MarketRepository, p: android.content.SharedPreferences, ru: Boolean): Boolean {
-        val horizon = ScanScheduler.horizonOf(p)
+    private suspend fun scanPass(repo: MarketRepository, p: android.content.SharedPreferences, ru: Boolean, horizon: ScanHorizon, cycle: Int): Boolean {
         val scanScope = runCatching { ScanScope.valueOf(p.getString("scanner_scope", ScanScope.MAIN.name).orEmpty()) }.getOrDefault(ScanScope.MAIN)
         val favorites = p.getStringSet("favorites", emptySet()).orEmpty().toSet()
         val universe = withContext(Dispatchers.IO) {
@@ -235,8 +241,7 @@ class MonitorService : Service() {
         val now0 = System.currentTimeMillis()
         // What is already on the list (and still valid) stays quiet: only a forecast that is not there yet is "new".
         val previous = snapshot?.hits.orEmpty().filter { it.timeframe == tf && it.expiresAt > now0 }.associate { it.symbol to it.signal }
-        val baseline = MonitorState.pass > 0 || (snapshot?.finished?.get(tf) ?: 0L) > 0L
-        MonitorState.pass += 1
+        val baseline = cycle > 1 || (snapshot?.finished?.get(tf) ?: 0L) > 0L
         MonitorState.total = universe.size
         MonitorState.checked = 0
         MonitorState.found = 0

@@ -496,6 +496,13 @@ internal class ScannerController(
         private set
 
     var scope by mutableStateOf(loadScope())
+    /** "Any horizon": every instrument is checked on all horizons, one after another, in a single run. */
+    var anyTime by mutableStateOf(prefs.getBoolean("scanner_any", false))
+        private set
+    /** Which horizon the run is on right now (only filled while an any-horizon run is going). */
+    var stage by mutableStateOf("")
+        private set
+    private var inAnyRun = false
     var horizon by mutableStateOf(loadHorizon())
     var confluence by mutableStateOf(prefs.getBoolean(PREF_CONF, true))
         private set
@@ -517,9 +524,14 @@ internal class ScannerController(
     val hasBaseline: Boolean get() = lastFinishedAt > 0L
 
     /** Live forecasts of the selected horizon. */
-    val current: List<ScanHit> get() = hits.filter { it.timeframe == horizon.tf }
+    val current: List<ScanHit> get() = if (anyTime) hits else hits.filter { it.timeframe == horizon.tf }
 
     val newCount: Int get() = current.count { it.isNew }
+
+    fun changeAnyTime(value: Boolean) {
+        anyTime = value
+        prefs.edit().putBoolean("scanner_any", value).apply()
+    }
 
     fun changeConfluence(value: Boolean) {
         confluence = value
@@ -560,6 +572,23 @@ internal class ScannerController(
     /** Old = more than half of the forecast's life is gone (or it is already over). Only the selected horizon is touched. */
     /** Used by the "check one instrument" button of the scanner screen. */
     suspend fun diagnose(symbol: String): String = withContext(Dispatchers.IO) { ScanCore.diagnose(repo, symbol, horizon) }
+
+    /** After a full any-horizon run every forecast learns what the other horizons of the same instrument say (no extra requests). */
+    private suspend fun linkHorizons() {
+        val now = System.currentTimeMillis()
+        val live = hits.filter { it.expiresAt > now }
+        val bySymbol = live.groupBy { it.symbol }
+        hits = live.map { hit ->
+            val dirs = HashMap<String, Int?>()
+            for (frame in Confluence.FRAMES) {
+                val other = bySymbol[hit.symbol]?.firstOrNull { it.timeframe == frame }
+                dirs[frame] = if (other == null) 0 else if (other.signal == "LONG") 1 else -1
+            }
+            hit.copy(aligned = Confluence.encode(dirs))
+        }
+        val snapshot = hits
+        withContext(Dispatchers.IO) { ScannerStore.replaceHits(appContext, snapshot) }
+    }
 
     suspend fun clearOld() {
         val now = System.currentTimeMillis()
@@ -603,13 +632,29 @@ internal class ScannerController(
         startedAt = System.currentTimeMillis()
         job = cs.launch {
             try {
-                runScan(selected, chosen, favorites)
+                if (anyTime) {
+                    inAnyRun = true
+                    val order = ScanHorizon.values().toList()
+                    for ((n, hz) in order.withIndex()) {
+                        stage = tr("Срок ${n + 1} из ${order.size}: ${hz.label(true)}", "Horizon ${n + 1} of ${order.size}: ${hz.label(false)}")
+                        runScan(selected, hz, favorites)
+                    }
+                    linkHorizons()
+                    message = tr(
+                        "Проверены все сроки. Прогнозов в списке: ${current.size}. Охват в карточке выше относится к последнему сроку.",
+                        "All horizons checked. Forecasts on the list: ${current.size}. The coverage above belongs to the last horizon."
+                    )
+                } else {
+                    runScan(selected, chosen, favorites)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
                 message = tr("Сканирование прервано: ${t.message ?: "неизвестная ошибка"}", "Scan interrupted: ${t.message ?: "unknown error"}")
             } finally {
                 running = false
+                inAnyRun = false
+                stage = ""
             }
         }
     }
@@ -738,7 +783,7 @@ internal class ScannerController(
                 publish()
             }
             // 4. Second phase: for the forecasts that were found, look at the other horizons of the same instrument.
-            if (confluence && !abort && found.isNotEmpty()) {
+            if (confluence && !inAnyRun && !abort && found.isNotEmpty()) {
                 message = tr("Проверяю совпадение сроков у ${found.size} прогнозов…", "Checking timeframe agreement for ${found.size} forecasts…")
                 val targets = found.values.sortedByDescending { it.reliability }
                 var checkedAlign = 0

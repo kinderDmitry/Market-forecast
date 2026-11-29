@@ -110,7 +110,7 @@ private val DarkText = Color(0xFFFFFFFF)
 private val LightMuted = Color(0xFF5E5A68)
 internal val DarkMuted = Color(0xFF8FA7B8)
 
-private enum class Screen { HOME, SEARCH, SCANNER, HEATMAP, LEARN, FAVORITES, HISTORY, SETTINGS, ANALYSIS, NEWS, NEWS_DETAIL, DIVIDENDS, FINANCE, STATS }
+private enum class Screen { HOME, SEARCH, SCANNER, LEARN, FAVORITES, HISTORY, SETTINGS, ANALYSIS, NEWS, NEWS_DETAIL, DIVIDENDS, FINANCE, STATS }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -382,7 +382,7 @@ fun MarketForecastApp(ctx: Context) {
     }
     // Opening the scanner looks for new forecasts straight away when the last run is older than 30 minutes.
     LaunchedEffect(screen) {
-        if (screen == Screen.SCANNER && scanner.autoStart && !scanner.running && repo.isBcsConfigured()) {
+        if (screen == Screen.SCANNER && scanner.autoStart && !scanner.anyTime && !scanner.running && repo.isBcsConfigured()) {
             if (!scanner.hasBaseline) scanner.restore()
             val stale = System.currentTimeMillis() - scanner.lastFinishedAt > scanner.refreshAfterMs()
             if (stale) scanner.start(scope, favorites)
@@ -655,7 +655,7 @@ fun MarketForecastApp(ctx: Context) {
                 Box(Modifier.fillMaxSize()) {
                 AnimatedContent(targetState = screen, transitionSpec = { screenTransition(targetState.ordinal >= initialState.ordinal) }, label = "screen") { s ->
                     when (s) {
-                        Screen.HOME -> Home(state, indices, favorites, favoriteOrder, marketNews, newsCategory, ru, repo, { screen = Screen.SEARCH }, { screen = Screen.NEWS }, { screen = Screen.DIVIDENDS }, { screen = Screen.FINANCE }, { screen = Screen.STATS }, scanner, { screen = Screen.SCANNER }, { startScanner() }, { screen = Screen.HEATMAP }, { screen = Screen.LEARN }, { newsCategory = it }, ::saveFav, ::load, { url -> newsDetailUrl = url; screen = Screen.NEWS_DETAIL })
+                        Screen.HOME -> Home(state, indices, favorites, favoriteOrder, marketNews, newsCategory, ru, repo, { screen = Screen.SEARCH }, { screen = Screen.NEWS }, { screen = Screen.DIVIDENDS }, { screen = Screen.FINANCE }, { screen = Screen.STATS }, scanner, { screen = Screen.SCANNER }, { startScanner() }, { screen = Screen.LEARN }, { newsCategory = it }, ::saveFav, ::load, { url -> newsDetailUrl = url; screen = Screen.NEWS_DETAIL })
                         Screen.SEARCH -> SearchScreen(query, { query = it }, results, searching, ru, favorites, searchFilter, { searchFilter = it; prefs.edit().putString("search_filter", it).apply() }, ::saveFav, { tokenVersion++ }) { load(it.symbol) }
                         Screen.FAVORITES -> Favorites(favoriteOrder, ru, repo, ::saveFav, ::load, refreshTick)
                         Screen.HISTORY -> History(history, tracked, ru, repo, prefs, ::load, { h -> history = history.filterNot { it.time == h.time && it.symbol == h.symbol }; saveHistory(prefs, history); tracked = tracked.filterNot { it.createdAt == h.time && it.symbol == h.symbol }; saveTracked(tracked) }, { screen = Screen.STATS }, historyTab, { historyTab = it }, refreshTick)
@@ -667,7 +667,6 @@ fun MarketForecastApp(ctx: Context) {
                             tracked.filter { it.result == "PENDING" }.map { it.symbol.uppercase(java.util.Locale.US) + "|" + it.timeframe }.toSet(),
                             { trackScanHit(it) }
                         )
-                        Screen.HEATMAP -> HeatmapScreen(repo, favorites, ru) { load(it) }
                         Screen.LEARN -> LearnScreen(ru, prefs)
                         Screen.ANALYSIS -> Analysis(state, ru, tf, favorites.contains(selected), favorites, ::saveFav, { load(selected, it) }, { load(selected, tf) }, ::addTracked, tracked, prefs)
                         Screen.NEWS -> NewsScreen(marketNews, ru, refreshTick) { newsDetailUrl = it; screen = Screen.NEWS_DETAIL }
@@ -712,7 +711,7 @@ private fun CosmicBackground() {
 }
 
 private fun screenTitle(s: Screen, ru: Boolean) = when (s) {
-    Screen.SEARCH -> if (ru) "🔎 Поиск" else "🔎 Search"; Screen.FAVORITES -> if (ru) "⭐ Избранное" else "⭐ Favorites"; Screen.HISTORY -> if (ru) "🕘 История прогнозов" else "🕘 Forecast history"; Screen.SETTINGS -> if (ru) "Настройки" else "Settings"; Screen.ANALYSIS -> if (ru) "Прогноз" else "Forecast"; Screen.NEWS -> if (ru) "📰 Новости" else "📰 News"; Screen.NEWS_DETAIL -> if (ru) "Новость" else "Article"; Screen.DIVIDENDS -> if (ru) "Дивиденды" else "Dividends"; Screen.FINANCE -> if (ru) "Финансы и прибыль" else "Finance & profit"; Screen.STATS -> if (ru) "Статистика" else "Statistics"; Screen.SCANNER -> if (ru) "📡 Сканер прогнозов" else "📡 Forecast scanner"; Screen.HEATMAP -> if (ru) "🗺 Карта рынка" else "🗺 Market map"; Screen.LEARN -> if (ru) "🎓 Обучение" else "🎓 Learn"; else -> "Market Forecast"
+    Screen.SEARCH -> if (ru) "🔎 Поиск" else "🔎 Search"; Screen.FAVORITES -> if (ru) "⭐ Избранное" else "⭐ Favorites"; Screen.HISTORY -> if (ru) "🕘 История прогнозов" else "🕘 Forecast history"; Screen.SETTINGS -> if (ru) "Настройки" else "Settings"; Screen.ANALYSIS -> if (ru) "Прогноз" else "Forecast"; Screen.NEWS -> if (ru) "📰 Новости" else "📰 News"; Screen.NEWS_DETAIL -> if (ru) "Новость" else "Article"; Screen.DIVIDENDS -> if (ru) "Дивиденды" else "Dividends"; Screen.FINANCE -> if (ru) "Финансы и прибыль" else "Finance & profit"; Screen.STATS -> if (ru) "Статистика" else "Statistics"; Screen.SCANNER -> if (ru) "📡 Сканер прогнозов" else "📡 Forecast scanner"; Screen.LEARN -> if (ru) "🎓 Обучение" else "🎓 Learn"; else -> "Market Forecast"
 }
 
 @Composable
@@ -743,12 +742,11 @@ private fun BrandHero(ru: Boolean) {
 }
 
 @Composable
-private fun Home(state: MarketState, indices: List<MarketIndex>, favs: Set<String>, favOrder: List<String>, news: List<NewsItem>, newsCategory: NewsCategory, ru: Boolean, repo: MarketRepository, search: () -> Unit, openNews: () -> Unit, openDiv: () -> Unit, openFinance: () -> Unit, openStats: () -> Unit, scanner: ScannerController, openScanner: () -> Unit, startScan: () -> Unit, openHeatmap: () -> Unit, openLearn: () -> Unit, setNewsCategory: (NewsCategory) -> Unit, save: (Set<String>) -> Unit, load: (String, String) -> Unit, openArticle: (String) -> Unit) {
+private fun Home(state: MarketState, indices: List<MarketIndex>, favs: Set<String>, favOrder: List<String>, news: List<NewsItem>, newsCategory: NewsCategory, ru: Boolean, repo: MarketRepository, search: () -> Unit, openNews: () -> Unit, openDiv: () -> Unit, openFinance: () -> Unit, openStats: () -> Unit, scanner: ScannerController, openScanner: () -> Unit, startScan: () -> Unit, openLearn: () -> Unit, setNewsCategory: (NewsCategory) -> Unit, save: (Set<String>) -> Unit, load: (String, String) -> Unit, openArticle: (String) -> Unit) {
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(top = 10.dp, bottom = 28.dp)) {
         item { BrandHero(ru) }
         item { SearchLauncher(ru, search) }
         item { ScannerEntryCard(scanner, ru, openScanner, startScan) }
-        item { HeatmapEntryCard(ru, openHeatmap) }
         item { LearnEntryCard(ru, openLearn) }
         item {
             SectionHeader(

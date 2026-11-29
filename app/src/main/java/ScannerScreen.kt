@@ -1,5 +1,6 @@
 package com.marketforecast.prox
 
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material.icons.filled.NotificationsActive
 import kotlinx.coroutines.launch
@@ -117,6 +118,7 @@ internal fun ScannerScreen(
     var goodOnly by remember { mutableStateOf(false) }
     var tradableOnly by remember { mutableStateOf(false) }
     var topOnly by remember { mutableStateOf(false) }
+    var bestOnly by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var minAlign by remember { mutableIntStateOf(0) }
     var sort by remember { mutableStateOf("REL") }
@@ -140,13 +142,15 @@ internal fun ScannerScreen(
         }
     }
 
-    val visible = remember(c.hits, c.horizon, signalFilter, onlyNew, goodOnly, tradableOnly, topOnly, minAlign, minConf, sort) {
+    val visible = remember(c.hits, c.horizon, signalFilter, onlyNew, goodOnly, tradableOnly, topOnly, bestOnly, c.anyTime, minAlign, minConf, sort) {
         val base = c.current
             .filter { signalFilter == "ALL" || it.signal.contains(signalFilter, ignoreCase = true) }
             .filter { !onlyNew || it.isNew }
             .filter { !goodOnly || it.reliability >= 60 }
             .filter { !tradableOnly || !it.watch }
             .filter { !topOnly || it.isTop }
+            // One best horizon per instrument: the highest reliability, then the highest expectation.
+            .let { list -> if (!bestOnly) list else list.groupBy { it.symbol }.values.mapNotNull { group -> group.maxWithOrNull(compareBy<ScanHit>({ it.reliability }, { it.ev })) } }
             .filter { minAlign == 0 || it.alignedAgree >= minAlign }
             .filter { it.confidence >= minConf }
         when (sort) {
@@ -198,14 +202,30 @@ internal fun ScannerScreen(
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp)
                 )
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(
+                        selected = c.anyTime,
+                        enabled = !c.running,
+                        onClick = { c.changeAnyTime(!c.anyTime) },
+                        label = { Text(if (ru) "★ Любой срок (все сразу)" else "★ Any horizon (all at once)", fontSize = 12.sp) }
+                    )
                     ScanHorizon.values().forEach { hz ->
                         FilterChip(
-                            selected = c.horizon == hz,
-                            enabled = !c.running,
+                            selected = c.horizon == hz && !c.anyTime,
+                            enabled = !c.running && !c.anyTime,
                             onClick = { c.updateHorizon(hz) },
                             label = { Text(hz.label(ru), fontSize = 12.sp) }
                         )
                     }
+                }
+                if (c.anyTime) {
+                    Text(
+                        if (ru) "Сканер проверит каждый инструмент на всех сроках от 15 минут до месяца, один срок за другим. Это в несколько раз дольше обычного прохода: для всего рынка лучше выбрать область поуже."
+                        else "The scanner checks every instrument on all horizons from 15 minutes to a month, one after another. It takes several times longer than a normal pass: pick a narrower scope for the whole market.",
+                        fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp)
+                    )
+                }
+                if (c.stage.isNotEmpty()) {
+                    Text(c.stage, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Accent, modifier = Modifier.padding(top = 6.dp))
                 }
                 if (c.running) {
                     val fraction = if (c.total > 0) c.done.toFloat() / c.total.toFloat() else 0f
@@ -334,6 +354,13 @@ internal fun ScannerScreen(
                         onClick = { goodOnly = !goodOnly },
                         label = { Text(if (ru) "Надёжность B и выше" else "Reliability B+", fontSize = 12.sp) }
                     )
+                    if (c.anyTime) {
+                        FilterChip(
+                            selected = bestOnly,
+                            onClick = { bestOnly = !bestOnly },
+                            label = { Text(if (ru) "Один лучший срок на инструмент" else "One best horizon per instrument", fontSize = 12.sp) }
+                        )
+                    }
                     FilterChip(
                         selected = topOnly,
                         onClick = { topOnly = !topOnly },
@@ -381,12 +408,13 @@ internal fun ScannerScreen(
             if (visible.isEmpty()) {
                 item { EmptyCard(if (ru) "По выбранным фильтрам ничего нет. Ослабьте фильтры." else "Nothing matches the filters. Relax them.") }
             }
-            items(visible, key = { it.symbol }) { h ->
+            items(visible, key = { it.symbol + "|" + it.timeframe }) { h ->
                 HitCard(
                     h = h,
                     fav = favorites.any { it.equals(h.symbol, ignoreCase = true) },
                     ru = ru,
                     now = now,
+                    siblings = c.hits.filter { it.symbol == h.symbol && it.timeframe != h.timeframe && it.expiresAt > now },
                     isTracked = (h.symbol.uppercase(Locale.US) + "|" + h.timeframe) in trackedKeys,
                     onTrack = { onTrack(h) },
                     onOpen = { onOpen(h.symbol, h.timeframe) },
@@ -412,7 +440,7 @@ internal fun ScannerScreen(
 }
 
 @Composable
-private fun HitCard(h: ScanHit, fav: Boolean, ru: Boolean, now: Long, isTracked: Boolean, onTrack: () -> Unit, onOpen: () -> Unit, onFav: () -> Unit) {
+private fun HitCard(h: ScanHit, fav: Boolean, ru: Boolean, now: Long, siblings: List<ScanHit>, isTracked: Boolean, onTrack: () -> Unit, onOpen: () -> Unit, onFav: () -> Unit) {
     val color = signalColor(h.signal)
     GradientCard(Modifier.fillMaxWidth().tapCard(onClick = onOpen)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -499,6 +527,15 @@ private fun HitCard(h: ScanHit, fav: Boolean, ru: Boolean, now: Long, isTracked:
             Metric(if (ru) "Цена" else "Price", fmt(h.price), MaterialTheme.colorScheme.onSurface)
             Metric(h.horizon.moveLabel(ru), String.format(Locale.US, "%+.2f%%", h.changePct), if (h.changePct >= 0) Positive else Negative)
             Metric(if (ru) "R:R до TP2" else "R:R to TP2", String.format(Locale.US, "%.1f", h.rr), MaterialTheme.colorScheme.onSurface)
+        }
+        var thinking by remember(h.symbol, h.timeframe) { mutableStateOf(false) }
+        TextButton(onClick = { thinking = !thinking }) {
+            Text(if (thinking) (if (ru) "Скрыть ход мысли" else "Hide the train of thought") else (if (ru) "Почему сканер так думает" else "Why the scanner thinks so"), fontSize = 12.sp)
+        }
+        if (thinking) {
+            ScanReasoning.explain(h, siblings, ru).forEach { line ->
+                Text("• $line", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+            }
         }
         Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (h.watch) {
