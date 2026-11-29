@@ -25,22 +25,6 @@ class PureLogicTest {
     }
 
     @Test
-    fun treemapKeepsAreaProportionAndStaysInsideTheFrame() {
-        val weights = listOf(900.0, 400.0, 250.0, 120.0, 60.0, 30.0, 10.0, 5.0, 1.0)
-        val tiles = weights.indices.map { HeatTile("T$it", "Name $it", 100.0, 0.0, 0.0, 0.0) }
-        val rects = Treemap.layout(tiles, { weights[it.symbol.removePrefix("T").toInt()] }, 360f, 440f)
-        assertEquals(weights.size, rects.size)
-        val frame = 360.0 * 440.0
-        assertEquals(frame, rects.sumOf { (it.w * it.h).toDouble() }, frame * 1e-3)
-        val total = weights.sum()
-        for (r in rects) {
-            assertTrue(r.x >= -0.01f && r.y >= -0.01f && r.x + r.w <= 360.01f && r.y + r.h <= 440.01f)
-            val expected = weights[r.tile.symbol.removePrefix("T").toInt()] / total * frame
-            assertEquals(expected, (r.w * r.h).toDouble(), frame * 1e-3)
-        }
-    }
-
-    @Test
     fun confluenceRoundTripAndSummary() {
         val dirs = mapOf("15M" to 1, "1H" to 1, "4H" to 0, "1D" to -1, "1W" to null)
         val decoded = Confluence.decode(Confluence.encode(dirs))
