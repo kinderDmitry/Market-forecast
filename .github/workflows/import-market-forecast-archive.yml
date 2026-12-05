@@ -1,0 +1,74 @@
+name: Import Market Forecast archive
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - incoming/Market-forecast-improved.zip
+
+permissions:
+  contents: write
+
+concurrency:
+  group: import-market-forecast-archive
+  cancel-in-progress: false
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Validate and extract archive
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path, PurePosixPath
+          from zipfile import ZipFile
+          import shutil
+
+          archive = Path("incoming/Market-forecast-improved.zip")
+          staging = Path(".market-forecast-import-staging")
+          if not archive.is_file():
+              raise SystemExit("Archive not found")
+
+          with ZipFile(archive) as zf:
+              for info in zf.infolist():
+                  p = PurePosixPath(info.filename)
+                  if p.is_absolute() or ".." in p.parts or ".git" in p.parts:
+                      raise SystemExit(f"Unsafe archive path: {info.filename}")
+                  if info.filename.startswith("/") or "\\" in info.filename:
+                      raise SystemExit(f"Invalid archive path: {info.filename}")
+              zf.extractall(staging)
+
+          for item in staging.iterdir():
+              dest = Path(item.name)
+              if item.is_dir():
+                  shutil.copytree(item, dest, dirs_exist_ok=True)
+              else:
+                  dest.parent.mkdir(parents=True, exist_ok=True)
+                  shutil.copy2(item, dest)
+
+          shutil.rmtree(staging)
+          archive.unlink()
+          incoming = Path("incoming")
+          if incoming.exists() and not any(incoming.iterdir()):
+              incoming.rmdir()
+          PY
+
+      - name: Commit extracted files to main
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No extracted changes to commit."
+            exit 0
+          fi
+          git commit -m "Import Market Forecast improved archive"
+          git push origin HEAD:main
