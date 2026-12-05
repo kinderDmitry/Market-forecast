@@ -5,10 +5,6 @@ on:
   push:
     branches: [ main, master ]
   pull_request:
-  workflow_run:
-    workflows: [Import Market Forecast archive]
-    types: [completed]
-    branches: [main]
 
 permissions:
   contents: write
@@ -119,6 +115,7 @@ jobs:
           test -f app/src/main/java/MonitorService.kt
           test -f app/src/main/java/Learn.kt
           test -f app/src/main/java/ScanReasoning.kt
+          test -f app/src/main/java/RangeForecast.kt
           test -f app/src/main/java/TradePlanCard.kt
           test -f app/src/main/java/ReliabilityEngine.kt
           # The refresh token must only ever be touched through SecureTokenStore.
