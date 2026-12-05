@@ -7,6 +7,10 @@ on:
     paths:
       - incoming/Market-forecast-improved.zip
 
+env:
+  ANDROID_HOME: /usr/local/lib/android/sdk
+  ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+
 permissions:
   contents: write
 
