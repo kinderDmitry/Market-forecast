@@ -1,6 +1,7 @@
 name: Import Market Forecast archive
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - main
