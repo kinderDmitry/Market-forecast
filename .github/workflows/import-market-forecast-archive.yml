@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - incoming/Market-forecast-improved.zip
+      - .github/workflows/import-market-forecast-archive.yml
 
 env:
   ANDROID_HOME: /usr/local/lib/android/sdk
