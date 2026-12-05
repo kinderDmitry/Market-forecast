@@ -5,6 +5,10 @@ on:
   push:
     branches: [ main, master ]
   pull_request:
+  workflow_run:
+    workflows: [Import Market Forecast archive]
+    types: [completed]
+    branches: [main]
 
 permissions:
   contents: write
