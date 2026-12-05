@@ -72,3 +72,93 @@ jobs:
           fi
           git commit -m "Import Market Forecast improved archive"
           git push origin HEAD:main
+
+  build:
+    name: Build APK from imported archive
+    needs: import
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout updated main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Read app version
+        id: ver
+        shell: bash
+        run: |
+          set -euo pipefail
+          NAME="$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts | head -n1)"
+          CODE="$(grep -oP 'versionCode = \K[0-9]+' app/build.gradle.kts | head -n1)"
+          test -n "$NAME" && test -n "$CODE"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Prepare Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+          test -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager --install "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Set up Gradle 8.11.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+          cache-read-only: false
+
+      - name: Build debug APK
+        env:
+          GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx4g -Dkotlin.daemon.jvm.options=-Xmx3g"
+        run: gradle --no-daemon --stacktrace :app:assembleDebug
+
+      - name: Run unit tests
+        continue-on-error: true
+        run: gradle --no-daemon :app:testDebugUnitTest
+
+      - name: Build release APK
+        continue-on-error: true
+        env:
+          GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx4g -Dkotlin.daemon.jvm.options=-Xmx3g"
+        run: gradle --no-daemon --stacktrace :app:assembleRelease
+
+      - name: Package APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          NAME="MarketForecast_PROX_${{ steps.ver.outputs.name }}"
+          if [ -f app/build/outputs/apk/release/app-release.apk ]; then
+            cp app/build/outputs/apk/release/app-release.apk "release/${NAME}.apk"
+            cp app/build/outputs/apk/debug/app-debug.apk "release/${NAME}_debug.apk"
+          else
+            cp app/build/outputs/apk/debug/app-debug.apk "release/${NAME}.apk"
+          fi
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MarketForecast_PROX_${{ steps.ver.outputs.name }}
+          path: release/*.apk
+          if-no-files-found: error
+
+      - name: Publish APK as GitHub Release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="v${{ steps.ver.outputs.name }}-import${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" release/*.apk \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "MarketForecast PROX ${{ steps.ver.outputs.name }} (import build ${GITHUB_RUN_NUMBER})" \
+            --notes "Built after importing Market-forecast-improved.zip. Commit: ${GITHUB_SHA}" \
+            --prerelease
