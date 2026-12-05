@@ -158,6 +158,41 @@ class PureLogicTest {
     }
 
     @Test
+    fun rangeForecastIsOrderedAndItsBandsAreCalibrated() {
+        val random = java.util.Random(11)
+        val c = ArrayList<Candle>()
+        var p = 100.0
+        repeat(900) {
+            val n = p * (1.0 + random.nextGaussian() * 0.01)
+            c.add(Candle(0L, p, max(p, n) * 1.003, min(p, n) * 0.997, n, 1000.0))
+            p = n
+        }
+        val now = RangeForecast.compute(c, 8)
+        assertNotNull(now)
+        assertTrue(now!!.low90 < now.low68 && now.low68 < now.median && now.median < now.high68 && now.high68 < now.high90)
+        var inside = 0
+        var total = 0
+        var t = 400
+        while (t + 8 < c.size) {
+            val o = RangeForecast.compute(c.subList(0, t + 1), 8)!!
+            val actual = c[t + 8].close
+            total += 1
+            if (actual >= o.low68 && actual <= o.high68) inside += 1
+            t += 25
+        }
+        val share = inside.toDouble() / total
+        assertTrue("the 68% band covered $share", share in 0.50..0.85)
+    }
+
+    @Test
+    fun shortHistoryFallsBackToTheNormalDistribution() {
+        val c = (0 until 40).map { Candle(0L, 100.0 + it * 0.1, 101.0 + it * 0.1, 99.0 + it * 0.1, 100.0 + it * 0.1 + (if (it % 2 == 0) 0.3 else -0.3), 1000.0) }
+        val o = RangeForecast.compute(c, 12)
+        assertNotNull(o)
+        assertTrue(o!!.parametric)
+    }
+
+    @Test
     fun supertrendFollowsTheTrend() {
         val up = ArrayList<Candle>()
         var p = 100.0

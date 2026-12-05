@@ -11,8 +11,8 @@ android {
         applicationId = "com.marketforecast.prox"
         minSdk = 26
         targetSdk = 36
-        versionCode = 184
-        versionName = "4.23.0"
+        versionCode = 185
+        versionName = "4.24.0"
     }
     buildFeatures { compose = true }
 

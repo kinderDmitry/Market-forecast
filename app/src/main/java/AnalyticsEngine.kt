@@ -616,7 +616,7 @@ object AnalyticsEngine {
         val signal = if (gate && longDirection > shortDirection) "LONG" else if (gate && shortDirection > longDirection) "SHORT" else "NO TRADE"
         // A lean is NOT a signal: the direction is visible, but after costs the plan does not pay (or the market is squeezing).
         // The lean has softer entry conditions than a signal (it is only a direction, clearly labelled and never notified).
-        val leanOk = if (sens == 2) directionalGap >= .02 && entryQuality >= .10 && stability >= .10 && dataQuality >= 50
+        val leanOk = if (sens == 2) dataQuality >= 50
             else directionalGap >= gapBar * .6 && entryQuality >= entryBar * .7 && stability >= entryBar * .7 && dataQuality >= 60
         val lean = if (signal == "NO TRADE" && leanOk && (sens == 2 || tacticalAligned || reg.name != "UNCERTAIN")) (if (longDirection > shortDirection) "LONG" else "SHORT") else ""
         // The first thing that stands between the market and a signal, in the order the gate checks it.

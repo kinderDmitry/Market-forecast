@@ -1,5 +1,6 @@
 package com.marketforecast.prox
 
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -443,6 +444,11 @@ internal fun ScannerScreen(
 private fun HitCard(h: ScanHit, fav: Boolean, ru: Boolean, now: Long, siblings: List<ScanHit>, isTracked: Boolean, onTrack: () -> Unit, onOpen: () -> Unit, onFav: () -> Unit) {
     val color = signalColor(h.signal)
     GradientCard(Modifier.fillMaxWidth().tapCard(onClick = onOpen)) {
+        val accent = if (h.watch || h.closed) Warning else if (h.signal == "LONG") Positive else Negative
+        Box(
+            Modifier.fillMaxWidth().padding(bottom = 10.dp).height(3.dp).clip(RoundedCornerShape(50))
+                .background(Brush.horizontalGradient(listOf(accent, accent.copy(alpha = 0.12f))))
+        )
         Row(verticalAlignment = Alignment.CenterVertically) {
             InstrumentIcon(h.symbol, h.name, h.classCode, 42.dp)
             Spacer(Modifier.width(10.dp))

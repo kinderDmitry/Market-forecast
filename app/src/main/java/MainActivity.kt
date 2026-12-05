@@ -1010,7 +1010,7 @@ private fun AnalyticsHeroCard(state: MarketState, ru: Boolean, onOpen: () -> Uni
                 FilterChip(selected = tf == timeframe, onClick = { onTf(timeframe) }, colors = FilterChipDefaults.filterChipColors(selectedContainerColor = tc.copy(alpha = .18f), selectedLabelColor = tc, containerColor = Color.Transparent, labelColor = tc.copy(alpha = .82f), disabledContainerColor = Color.Transparent), label = { Text(label, fontSize = 11.sp, fontWeight = FontWeight.Black) })
             }
         } }
-        item { PriceChartCard(state.candles, state.forecast, tf, ru, state.loading, state.error, refresh) }; item { PriceAlertCard(state.symbol, state.meta.shortName, state.livePrice, state.forecast, ru, prefs) }
+        item { PriceChartCard(state.candles, state.forecast, tf, ru, state.loading, state.error, refresh) }; item { OutlookCard(state.candles, state.forecast, tf, ru) }; item { PriceAlertCard(state.symbol, state.meta.shortName, state.livePrice, state.forecast, ru, prefs) }
         if (state.loading) item { Loading(ru) } else if (state.forecast != null) {
             val f = state.forecast
             when (tab) {
